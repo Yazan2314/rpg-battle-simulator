@@ -34,6 +34,7 @@ void Battle::playMove(Move move, int roll) {
             break;
         case Move::Defend:
             blockNextAttack();
+            hitBoost = getDefendBoost();
             break;
         case Move::Skill:
             isSkillUsed = true;
@@ -60,7 +61,8 @@ void Battle::playMonsterAttack() {
 }
 
 void Battle::hitMonster(int damage) {
-    monsterHealth = std::max(0, monsterHealth - damage);
+    monsterHealth = std::max(0, monsterHealth - getBoostedDamage(damage));
+    hitBoost = 1;
     if (monsterHealth == 0) {
         player.winFight(monster.getLoot());
         // Unlike in the text version, winning never kills the player

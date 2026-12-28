@@ -47,6 +47,26 @@ static void testMoves() {
     check(battle.isOver() && player.getLevel() == 1, "running ends the battle without a level");
 }
 
+static void testDefendBoost() {
+    Player player = createPlayer(make_shared<Magician>()); // Power 6
+    Balrog balrog; // Health 60
+    Battle battle(player, balrog);
+    battle.playMove(Move::Defend, 0);
+    battle.playMonsterAttack();
+    battle.playMove(Move::Attack, 4);
+    check(battle.getMonsterHealth() == 60 - 15, "a hit after blocking a normal attack is 1.5 times stronger");
+    battle.playMonsterAttack();
+
+    battle.playMove(Move::Defend, 0);
+    battle.playMonsterAttack();
+    battle.playMove(Move::Skill, 1);
+    check(battle.getMonsterHealth() == 45 - 38, "a skill after blocking a big attack is 2 times stronger");
+    battle.playMonsterAttack();
+
+    battle.playMove(Move::Attack, 0);
+    check(battle.getMonsterHealth() == 1, "the boost is for one hit only");
+}
+
 static void testSkills() {
     Slime slime;
     Player warrior = createPlayer(make_shared<Warrior>()); // Power 11
@@ -103,6 +123,7 @@ static void testCharactersFinish(const shared_ptr<Character>& character) {
 
 int main() {
     testMoves();
+    testDefendBoost();
     testSkills();
     testWinning();
     testCharactersFinish(make_shared<Responsible>());

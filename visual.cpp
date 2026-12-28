@@ -473,8 +473,9 @@ class GameWindow {
             string details;
         };
         const vector<Choice> choices = {
-            {Move::Attack, "Attack", to_string(power + 1) + " to " + to_string(power + 6)},
-            {Move::Defend, "Defend", "Block attack"},
+            {Move::Attack, "Attack", to_string(battle->getBoostedDamage(power + 1)) + " to " +
+                                             to_string(battle->getBoostedDamage(power + 6))},
+            {Move::Defend, "Defend", battle->isBigAttackNext() ? "Next hit x2" : "Next hit x1.5"},
             {Move::Skill, hero.getJob()->getSkillName(), canUseSkill ? hero.getJob()->getSkillDetails() : "Used"},
             {Move::Potion, "Potion", "You have " + to_string(hero.getPotions())},
             {Move::Run, "Run", "End the fight"},

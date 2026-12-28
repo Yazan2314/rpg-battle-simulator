@@ -17,6 +17,7 @@ private:
     bool isSkillUsed = false;
     bool isAttackBlocked = false;
     bool hasPlayerRun = false;
+    double hitBoost = 1; // Defending makes the next hit stronger
 
 public:
     Battle(Player& player, Monster& monster);
@@ -31,6 +32,12 @@ public:
 
     /** @return - the health that normal attacks take from the player until the monster is dead, 0 if one hit is enough */
     int getExpectedDamage() const;
+
+    /** @return - how many times stronger the next hit will be if the player defends now */
+    double getDefendBoost() const { return isBigAttackNext() ? 2 : 1.5; }
+
+    /** @return - the damage of a hit, including the boost from defending */
+    int getBoostedDamage(int damage) const { return static_cast<int>(damage * hitBoost); }
 
     /** @return - true if the player won, died or ran */
     bool isOver() const;

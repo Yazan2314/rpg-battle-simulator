@@ -84,7 +84,7 @@ monster attacks:
 | Move | Effect |
 | --- | --- |
 | Attack | Takes your combat power + a die roll from the monster's health |
-| Defend | Blocks the monster's next attack |
+| Defend | Blocks the monster's next attack and makes your next hit 1.5 times stronger, or 2 times after blocking a big attack |
 | Skill | The special skill of your job, once in every fight |
 | Potion | Drinks a potion that you carry: 30 health |
 | Run | Ends the fight, with no level and no loot |
