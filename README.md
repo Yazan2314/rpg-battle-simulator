@@ -1,12 +1,12 @@
 # RPG Battle Simulator
 
-A text-based role-playing game simulator written in C++17. It reads a list of events and a team of
+A text-based role-playing game simulator written in C++. It reads a list of events and a team of
 players from two files, then plays the game round by round until a player reaches level 10 or
 everyone has died.
 
 ## Build and run
 
-You need CMake 3.16 or newer and a C++17 compiler (GCC or Clang).
+You need CMake 3.16 or newer and a recent C++ compiler (GCC or Clang).
 
 ```sh
 cmake -S . -B build
