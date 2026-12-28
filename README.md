@@ -1,4 +1,4 @@
-# MatamStory
+# RPG Battle Simulator
 
 A text-based role-playing game simulator written in C++17. It reads a list of events and a team of
 players from two files, then plays the game round by round until a player reaches level 10 or
