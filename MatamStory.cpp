@@ -1,22 +1,27 @@
-
 #include "MatamStory.h"
-#include "Utilities.h"
-#include <sstream>
-#include <fstream>
-#include <iostream>
-#include <cctype>
-#include <string>
+
 #include <algorithm>
-#include <memory>
+#include <cctype>
+#include <exception>
+#include <string>
 
+#include "Utilities.h"
 
-
-
+using std::istream;
 using std::make_shared;
-using namespace std;
+using std::shared_ptr;
+using std::string;
+using std::vector;
 
+namespace {
 
-
+const int FINAL_LEVEL = 10;
+const size_t MIN_EVENTS = 2;
+const size_t MIN_PLAYERS = 2;
+const size_t MAX_PLAYERS = 6;
+const size_t MIN_NAME_LENGTH = 3;
+const size_t MAX_NAME_LENGTH = 15;
+const int MIN_PACK_SIZE = 2;
 
 class InvalidPlayersFileException : public std::exception {
 public:
@@ -25,431 +30,209 @@ public:
     }
 };
 
-class InvalidEventsFileException  : public std::exception {
+class InvalidEventsFileException : public std::exception {
 public:
     const char* what() const noexcept override {
         return "Invalid Events File";
     }
 };
 
-bool compare_players(const shared_ptr<Player>& player1 , const shared_ptr<Player>& player2 );
-bool cheack_Player(const std::string& line);
-std::string readNextWord(std::istringstream& stream);
-int readCount(std::istringstream& stream);
-std::vector<std::string> parsePackEvents(std::istringstream& stream, int count);
-std::vector<std::string> getevent2(std::istringstream& eventstream);
-vector<shared_ptr<Monsters>> getMonsters(vector<string>& event, int &start);
-
-
-
-
-
-
-bool compare_players(const shared_ptr<Player>& player1 , const shared_ptr<Player>& player2 ){
-    if (player1->getLevel() > player2->getLevel()) return true;
-    if (player1->getLevel() < player2->getLevel()) return false;
-
-
-    if (player1->getCoins() > player2->getCoins()) return true;
-    if (player1->getCoins() < player2->getCoins()) return false;
-
-
+bool isHigherRanked(const shared_ptr<Player>& player1, const shared_ptr<Player>& player2) {
+    if (player1->getLevel() != player2->getLevel()) {
+        return player1->getLevel() > player2->getLevel();
+    }
+    if (player1->getCoins() != player2->getCoins()) {
+        return player1->getCoins() > player2->getCoins();
+    }
     return player1->getName() < player2->getName();
 }
 
+/* ------------------------------- Reading events ------------------------------- */
 
-
-bool checkevent(vector<string>& encounter){
-    if(encounter.size() < 1){
-        return false;
-    }
-    if(encounter[0] != "Snail" && encounter[0] != "Slime" &&
-    encounter[0] != "Balrog" && encounter[0] != "Pack" && encounter[0] != "SolarEclipse" && encounter[0] != "PotionsMerchant"){
-        return false;
-    }
-    if (encounter[0] != "Pack" && encounter.size() > 1){
-        return false;
-    }
-
-    return true;
-}
-
-bool cheack_Player(const std::string& name ,const std::string& jop ,const std::string& character){
-
-std::vector<std::string > playerdata;
-playerdata.push_back(name);
-playerdata.push_back(jop);
-playerdata.push_back(character);
-    if (playerdata.size() != 3){
-        return false;
-    }
-    if (playerdata[0].size() < 3 || playerdata[0].size() > 15){
-        return false;
-    }
-    // Check if name consists only of alphabetic characters
-    for (char c : playerdata[0]) {
-        if (!std::isalpha(c)) {
-            return false;
-        }
-    }
-    if (playerdata[1] != "Warrior" && playerdata[1] != "Magician" && playerdata[1] != "Archer"){
-        return false;
-    }
-    if (playerdata[2]  != "RiskTaking" && playerdata[2] != "Responsible" ){
-        return false;
-    }
-    return true;
-}
-bool check_player_valid(const vector<string>& playerData) {
-    if (playerData.size() != 3) {
-        return false; // Invalid number of fields
-    }
-
-    const string& name = playerData[0];
-    const string& job = playerData[1];
-    const string& character = playerData[2];
-
-    if (name.empty() || !std::all_of(name.begin(), name.end(), ::isalpha)) {
-        return false; // Name must be non-empty and consist only of alphabetic characters
-    }
-
-    if (job != "Warrior" && job != "Archer" && job != "Magician") {
-        return false;
-    }
-
-    if (character != "Responsible" && character != "RiskTaking") {
-        return false;
-    }
-
-    return true;
-}
-
-
-
-
-
-
-
-
-vector<shared_ptr<Monsters>> getMonsters(const vector<string>& event, int &start) {
-    vector<shared_ptr<Monsters>> monsters;
-    size_t size = stoi(event[start]);
-    size_t i = start + 1;
-
-    while (i < start + 1 + size && i < event.size()) {
-        if (event[i] == "Pack") {
-            int size_2 = stoi(event[i + 1]);
-            int nested_start = i + 2;
-            vector<shared_ptr<Monsters>> gm = getMonsters(event, nested_start);
-            i = nested_start - 1;
-            shared_ptr<Monsters> m = make_shared<Pack>(gm, size_2);
-            monsters.push_back(m);
-        } else {
-            if (event[i] == "Slime") {
-                shared_ptr<Monsters> m = make_shared<Slime>();
-                monsters.push_back(m);
-            } else if (event[i] == "Snail") {
-                shared_ptr<Monsters> m = make_shared<Snail>();
-                monsters.push_back(m);
-            } else {
-                shared_ptr<Monsters> m = make_shared<Balrog>();
-                monsters.push_back(m);
-            }
-        }
-        i++;
-    }
-
-    start = i;
-    return monsters;
-}
-
-
-
-
-
-
-
-
-bool is_event(const std::string& word) {
-    return word == "PotionsMerchant" || word == "Snail" ||
-           word == "Slime" || word == "Balrog" ||
-           word == "SolarEclipse" || word == "Pack";
-}
-
-
-
-
-
-
-
-
-
-void makePackEvent(const std::string& name, std::vector<std::shared_ptr<Monsters>>& e) {
+/** @return - the monster with the given name, or nullptr if there is none */
+shared_ptr<Monster> createMonster(const string& name) {
     if (name == "Snail") {
-        e.push_back(std::make_shared<Snail>());
-    } else if (name == "Slime") {
-        e.push_back(std::make_shared<Slime>());
-    } else if (name == "Balrog") {
-        e.push_back(std::make_shared<Balrog>());
+        return make_shared<Snail>();
     }
+    if (name == "Slime") {
+        return make_shared<Slime>();
+    }
+    if (name == "Balrog") {
+        return make_shared<Balrog>();
+    }
+    return nullptr;
 }
 
-// Recursive function to handle nested packs
-int packAux(std::istream& eventsStream, std::string& word, std::vector<std::shared_ptr<Monsters>>& g,
-            unsigned int counter, unsigned int pack_num ,std::string size_of_word) {
-    // Read the size of the pack
-    word = size_of_word;
-    for (char c : word) {
-        if (!isdigit(c)) {
-            throw InvalidEventsFileException();
-        }
-    }
-    unsigned int size_of_vector = std::stoi(word);
-    if (size_of_vector < 2) {
+int readPackSize(istream& stream) {
+    string word;
+    // More than 9 digits might not fit in an int
+    if (!(stream >> word) || word.size() > 9 || !std::all_of(word.begin(), word.end(), [](unsigned char c) {
+            return std::isdigit(c);
+        })) {
         throw InvalidEventsFileException();
     }
+    const int size = std::stoi(word);
+    if (size < MIN_PACK_SIZE) {
+        throw InvalidEventsFileException();
+    }
+    return size;
+}
 
-    std::vector<int> helper;
-    counter += size_of_vector;
-    pack_num++;
-
-    while (eventsStream >> word) {
-        if (!is_event(word) || word == "PotionsMerchant" || word == "SolarEclipse") {
+/**
+ * Reads a pack, after the word "Pack" itself was read
+ *
+ * @param monsters - gets all the monsters of the pack, including those of nested packs
+ *
+ * @return - the number of direct members, where a nested pack counts as one
+*/
+int readPack(istream& stream, vector<shared_ptr<Monster>>& monsters) {
+    const int size = readPackSize(stream);
+    for (int i = 0; i < size; ++i) {
+        string word;
+        if (!(stream >> word)) {
             throw InvalidEventsFileException();
         }
-
-        if (word != "Pack") {
-            makePackEvent(word, g); // Pass the monsters vector
-            helper.push_back(1);
+        if (word == "Pack") {
+            readPack(stream, monsters);
+        } else if (auto monster = createMonster(word)) {
+            monsters.push_back(monster);
         } else {
-            string  size_of_pack;
-            eventsStream >> size_of_pack;
-            packAux(eventsStream, word, g, counter, pack_num,size_of_pack);
-            helper.push_back(1);
-        }
-
-        if (helper.size() >= size_of_vector) {
-            break;
-        }
-    }
-
-    if (helper.size() != size_of_vector) {
-        throw InvalidEventsFileException();
-    }
-    return size_of_vector;
-}
-
-
-MatamStory::MatamStory(std::istream& eventsStream, std::istream& playersStream) {
-    index = 0;
-    std::string word;
-
-    while (eventsStream >> word) {
-        if (!is_event(word)) {
             throw InvalidEventsFileException();
         }
+    }
+    return size;
+}
 
-        std::shared_ptr<Encounter> encounter;
+/* ------------------------------- Reading players ------------------------------ */
 
-        if (word == "Snail") {
-            encounter = std::make_shared<Snail>();
-        } else if (word == "Slime") {
-            encounter = std::make_shared<Slime>();
-        } else if (word == "Balrog") {
-            encounter = std::make_shared<Balrog>();
+bool isValidName(const string& name) {
+    return name.size() >= MIN_NAME_LENGTH && name.size() <= MAX_NAME_LENGTH &&
+           std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalpha(c); });
+}
+
+shared_ptr<Job> createJob(const string& name) {
+    if (name == "Warrior") {
+        return make_shared<Warrior>();
+    }
+    if (name == "Archer") {
+        return make_shared<Archer>();
+    }
+    if (name == "Magician") {
+        return make_shared<Magician>();
+    }
+    throw InvalidPlayersFileException();
+}
+
+shared_ptr<Character> createCharacter(const string& name) {
+    if (name == "Responsible") {
+        return make_shared<Responsible>();
+    }
+    if (name == "RiskTaking") {
+        return make_shared<RiskTaking>();
+    }
+    throw InvalidPlayersFileException();
+}
+
+} // namespace
+
+MatamStory::MatamStory(istream& eventsStream, istream& playersStream) : turnIndex(1) {
+    string word;
+    bool hasMonster = false;
+    while (eventsStream >> word) {
+        shared_ptr<Encounter> encounter;
+        if (word == "SolarEclipse") {
+            encounter = make_shared<SolarEclipse>();
         } else if (word == "PotionsMerchant") {
-            encounter = std::make_shared<PotionsMerchant>();
-        } else if (word == "SolarEclipse") {
-            encounter = std::make_shared<SolarEclipse>();
+            encounter = make_shared<PotionsMerchant>();
         } else if (word == "Pack") {
-            string size_of_pack;
-            eventsStream >> size_of_pack;
-
-            if (stoi(size_of_pack) < 2) {
-                throw InvalidEventsFileException();
-            }
-            std::vector<std::shared_ptr<Monsters>> monsters; // Changed to Monsters
-            try {
-                packAux(eventsStream, word, monsters, 0, 0,size_of_pack);
-                encounter = std::make_shared<Pack>(monsters, stoi(size_of_pack)); // Use size of the vector
-            } catch (...) {
-                throw InvalidEventsFileException();
-            }
+            vector<shared_ptr<Monster>> monsters;
+            const int size = readPack(eventsStream, monsters);
+            encounter = make_shared<Pack>(monsters, size);
+            hasMonster = true;
+        } else if (auto monster = createMonster(word)) {
+            encounter = monster;
+            hasMonster = true;
+        } else {
+            throw InvalidEventsFileException();
         }
-
-        std::shared_ptr<Event> newEvent = std::make_shared<Event>(encounter);
-        this->Events.push(newEvent);
-
+        events.push(make_shared<Event>(encounter));
     }
-    if (Events.size() < 2){
+    // Only fights change levels and lower health, so without a monster the game would never end
+    if (events.size() < MIN_EVENTS || !hasMonster) {
         throw InvalidEventsFileException();
     }
 
-
-//    string line1;
-//    while (getline(playersStream, line1)) {
-//        // Trim leading and trailing whitespace (including newlines)
-//        line1.erase(0, line1.find_first_not_of(" \t\n\r\f\v"));
-//        line1.erase(line1.find_last_not_of(" \t\n\r\f\v") + 1);
-//
-//        // Skip empty lines
-//        if (line1.empty()) {
-//            continue;
-//        }
-//
-//        if (!cheack_Player(line1)) {
-//            throw InvalidPlayersFileException();
-//        }
-//
-//        std::istringstream iss(line1);
     string name, job, character;
-while(playersStream >> name >> job >> character){
-
-//        if (!(iss >> name >> job >> character)) {
-//            throw InvalidPlayersFileException();
-//        }
-    if (!cheack_Player(name , job ,character)) {
+    while (playersStream >> name) {
+        if (!(playersStream >> job >> character) || !isValidName(name)) {
             throw InvalidPlayersFileException();
         }
-
-        shared_ptr<Jop> playerjob;
-        if (job == "Warrior") {
-            playerjob = make_shared<Warrior>();
-        } else if (job == "Archer") {
-            playerjob = make_shared<Archer>();
-        } else if (job == "Magician") {
-            playerjob = make_shared<Magician>();
-        } else {
-            throw InvalidPlayersFileException();
-        }
-
-        shared_ptr<Character> playercharacter;
-        if (character == "Responsible") {
-            playercharacter = make_shared<Responsible>();
-        } else if (character == "RiskTaking") {
-            playercharacter = make_shared<RiskTaking>();
-        } else {
-            throw InvalidPlayersFileException();
-        }
-
-        shared_ptr<Player> newPlayer = make_shared<Player>(name, playerjob, playercharacter);
-        players.push_back(newPlayer);
+        players.push_back(make_shared<Player>(name, createJob(job), createCharacter(character)));
     }
-
-    if (players.size() < 2 || players.size() > 6){
+    if (players.size() < MIN_PLAYERS || players.size() > MAX_PLAYERS) {
         throw InvalidPlayersFileException();
     }
-
-
-
-    this->m_turnIndex = 1; // Initialize turn index
 }
 
-    /*==========================================*/
-
-
-
-
-
-
 void MatamStory::playTurn(Player& player) {
+    const shared_ptr<Event> event = events.front();
+    events.pop();
+    events.push(event);
+    printTurnDetails(turnIndex, player, *event);
 
-    /**
-     * Steps to implement (there may be more, depending on your design):
-     * 1. Get the next event from the events list
-     * 2. Print the turn details with "printTurnDetails"
-     * 3. Play the event
-     * 4. Print the turn outcome with "printTurnOutcome"
-    */
-    ////////// anthor solition i can search for player in players with for and play it //////
-std::shared_ptr<Event> event = Events.front();
-    Events.pop();
-    Events.push(event);
-    printTurnDetails(m_turnIndex,*players[index],*event);
-    string result = (*players[index]).playEncounter(event->getEncounter());
-    if(result == "win"){
-       result = getEncounterWonMessage(*players[index],event->getEncounter()->getloot());
-    }else if (result == "Lost"){
-      result =   getEncounterLostMessage(*players[index] , event->getEncounter()->getdamage());
-    } else if (event->getEncounter()->getType() == "SolarEclipse"){
-       result = getSolarEclipseMessage(*players[index], stoi(result));
-    } else if (event->getEncounter()->getType() == "PotionsMerchant") {
-        result = getPotionsPurchaseMessage(*players[index] , stoi(result));
+    const shared_ptr<Encounter> encounter = event->getEncounter();
+    const string result = player.playEncounter(encounter);
+    if (result == "Won") {
+        printTurnOutcome(getEncounterWonMessage(player, encounter->getLoot()));
+    } else if (result == "Lost") {
+        printTurnOutcome(getEncounterLostMessage(player, encounter->getDamage()));
+    } else if (event->getType() == "SolarEclipse") {
+        printTurnOutcome(getSolarEclipseMessage(player, std::stoi(result)));
+    } else {
+        printTurnOutcome(getPotionsPurchaseMessage(player, std::stoi(result)));
     }
-    printTurnOutcome(result);
-    m_turnIndex++;
-
+    turnIndex++;
 }
 
 void MatamStory::playRound() {
-
     printRoundStart();
-
-    /*===== TODO: Play a turn for each player =====*/
-    for (index = 0 ; index < players.size(); ++index) {
-
-        if(players[index]->getHealthPoints() == 0){
-            continue;
-        }else {
-            playTurn(*players[index]);
+    for (const auto& player : players) {
+        if (player->getHealthPoints() > 0) {
+            playTurn(*player);
         }
     }
-
-    index = 0;
-
-    /*=============================================*/
-
     printRoundEnd();
 
     printLeaderBoardMessage();
-
-    /*===== TODO: Print leaderboard entry for each player using "printLeaderBoardEntry" =====*/
-    vector<shared_ptr<Player>> sortedplayers = players;
-    sort(sortedplayers.begin(),sortedplayers.end(), compare_players);
-
-    for (size_t i = 0; i < sortedplayers.size(); ++i) {
-        printLeaderBoardEntry(i+1, *sortedplayers[i]);
+    unsigned int rank = 1;
+    for (const auto& player : getLeaderBoard()) {
+        printLeaderBoardEntry(rank++, *player);
     }
-
-    /*=======================================================================================*/
-
     printBarrier();
 }
 
 bool MatamStory::isGameOver() const {
-    /*===== TODO: Implement the game over condition =====*/
-    size_t player_died = 0;
+    const bool hasWinner = std::any_of(players.begin(), players.end(), [](const shared_ptr<Player>& player) {
+        return player->getLevel() == FINAL_LEVEL;
+    });
+    const bool allDead = std::all_of(players.begin(), players.end(), [](const shared_ptr<Player>& player) {
+        return player->getHealthPoints() == 0;
+    });
+    return hasWinner || allDead;
+}
 
-    for (const auto & player : players) {
-        if(player->getHealthPoints() == 0){
-            player_died++;
-        }
-    }
-    if(player_died == players.size()){
-        return true;
-    }
-    for (const auto  & player :players) {
-        if (player->getLevel() == 10){
-            return true;
-        }
-    }
-//    for (int i = 0; i < players.size(); ++i) {
-//        if (players[i]->getLevel() == 10){
-//            return true;
-//        }
-//    }
-    return false; // Replace this line
-    /*===================================================*/
+vector<shared_ptr<Player>> MatamStory::getLeaderBoard() const {
+    vector<shared_ptr<Player>> sorted = players;
+    std::sort(sorted.begin(), sorted.end(), isHigherRanked);
+    return sorted;
 }
 
 void MatamStory::play() {
     printStartMessage();
-    /*===== TODO: Print start message entry for each player using "printStartPlayerEntry" =====*/
-    for (size_t i = 0; i < players.size() ; i++) {
-        printStartPlayerEntry(i+1,*players[i]);
+    unsigned int index = 1;
+    for (const auto& player : players) {
+        printStartPlayerEntry(index++, *player);
     }
-
-    /*=========================================================================================*/
     printBarrier();
 
     while (!isGameOver()) {
@@ -457,14 +240,10 @@ void MatamStory::play() {
     }
 
     printGameOver();
-    /*===== TODO: Print either a "winner" message or "no winner" message =====*/
-vector<shared_ptr<Player>> sortedplayer = players;
-    sort(sortedplayer.begin(),sortedplayer.end(), compare_players);
-    if (sortedplayer[0]->getLevel()!= 10){
-        printNoWinners();
+    const shared_ptr<Player> leader = getLeaderBoard().front();
+    if (leader->getLevel() == FINAL_LEVEL) {
+        printWinner(*leader);
     } else {
-        printWinner(*sortedplayer[0]);
+        printNoWinners();
     }
-    /*========================================================================*/
 }
-////////

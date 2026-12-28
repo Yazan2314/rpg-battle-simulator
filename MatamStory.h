@@ -1,81 +1,46 @@
-
 #pragma once
 
 #include <iostream>
+#include <memory>
+#include <queue>
+#include <vector>
 
-#include "Players/Player.h"
 #include "Events/Event.h"
-#include "vector"
-#include "memory"
-#include "queue"
+#include "Players/Player.h"
 
-using std::queue;
-using std::vector;
-using std::shared_ptr;
-using std::string;
-
-
-
-class MatamStory{
+class MatamStory {
 private:
-    queue<shared_ptr<Event>> Events;
-    vector<shared_ptr<Player>> players;
-    unsigned int m_turnIndex;
-    size_t index;
+    std::queue<std::shared_ptr<Event>> events;
+    std::vector<std::shared_ptr<Player>> players;
+    unsigned int turnIndex;
+
     /**
-     * Playes a single turn for a player
+     * Plays a single turn for a player: takes the next event and returns it to the end of the queue
      *
      * @param player - the player to play the turn for
-     *
-     * @return - void
     */
     void playTurn(Player& player);
 
-    /**
-     * Plays a single round of the game
-     *
-     * @return - void
-    */
+    /** Plays a single round of the game: one turn for each player still alive */
     void playRound();
 
-    /**
-     * Checks if the game is over
-     *
-     * @return - true if the game is over, false otherwise
-    */
+    /** @return - true if a player reached the final level or all the players died */
     bool isGameOver() const;
-    // Factory function to create events
-//    shared_ptr<Event> createEvent(const string& eventType) {
-//        if (eventType == "Slime") {
-//            return shared_ptr<Event>(new Event(shared_ptr<Encounter>(new Slime())));
-//        } else if (eventType == "Snail") {
-//            return shared_ptr<Event>(new Event(shared_ptr<Encounter>(new Snail())));
-//        }
-//        // Add more event types as needed
-//        return nullptr; // Return nullptr for unknown event types
-//    }
+
+    /** @return - the players, ordered from first place to last */
+    std::vector<std::shared_ptr<Player>> getLeaderBoard() const;
 
 public:
     /**
-     * Constructor of MatamStory class
+     * Reads the events and the players of the game
      *
      * @param eventsStream - events input stream (file)
      * @param playersStream - players input stream (file)
      *
-     * @return - MatamStory object with the given events and players
-     *
+     * @throws std::exception - if one of the files is invalid
     */
     MatamStory(std::istream& eventsStream, std::istream& playersStream);
 
-    /**
-     * Plays the entire game
-     *
-     * @return - void
-    */
+    /** Plays the entire game */
     void play();
-
-
-
-
-
 };

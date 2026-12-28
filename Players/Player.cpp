@@ -1,30 +1,38 @@
 #include "Player.h"
 
-Player::Player(std::string& name1, std::shared_ptr<Jop>& job1, std::shared_ptr<Character>& character1)
-{
-    this->name = name1;
-    this->job = job1;
-    this->character = character1;
-    if (job1->getJob() == "Archer"){
-        this->coins = 20;
-    }else {
-        this->coins = 10;
-    }
-    if(job1->getJob() == "Warrior"){
-        this->Max_HP = 150;
+#include <algorithm>
 
-    }else {
-        this->Max_HP = 100;
+#include "../Events/Event.h"
 
+namespace {
+
+// Balrogs grow stronger after every fight, whether they fight alone or in a pack.
+void strengthenBalrogs(const std::shared_ptr<Encounter>& encounter) {
+    if (auto balrog = std::dynamic_pointer_cast<Balrog>(encounter)) {
+        balrog->increaseCombatPower();
+    } else if (auto pack = std::dynamic_pointer_cast<Pack>(encounter)) {
+        int balrogCount = 0;
+        for (const auto& monster : pack->getMonsters()) {
+            if (monster->getType() == "Balrog") {
+                ++balrogCount;
+            }
+        }
+        pack->increaseCombatPower(balrogCount);
     }
-    this->current_HP = Max_HP;
-    this->level = 1;
-    this->Force = 5;
+}
+
+} // namespace
+
+Player::Player(const string& name, const std::shared_ptr<Job>& job, const std::shared_ptr<Character>& character)
+    : name(name), level(1), force(5), job(job), character(character) {
+    coins = job->getJob() == "Archer" ? 20 : 10;
+    maxHP = job->getJob() == "Warrior" ? 150 : 100;
+    currentHP = maxHP;
 }
 
 string Player::getDescription() const {
-    return name + ", " + this->job->getJob() + " with " + this->character->getCharacter()
-    + " character " + "(level " +std::to_string(level) +", force " + std::to_string(Force)  +")";
+    return name + ", " + job->getJob() + " with " + character->getCharacter() + " character (level " +
+           std::to_string(level) + ", force " + std::to_string(force) + ")";
 }
 
 string Player::getName() const {
@@ -36,148 +44,72 @@ int Player::getLevel() const {
 }
 
 int Player::getForce() const {
-    return Force;
+    return force;
 }
 
 int Player::getHealthPoints() const {
-    return current_HP;
+    return currentHP;
 }
+
 int Player::getCoins() const {
     return coins;
 }
 
-int Player::getCompetPower() {
-    if(job->getJob() == "Warrior") {
-        return Force * 2 + level;
+int Player::getCombatPower() const {
+    if (job->getJob() == "Warrior") {
+        return force * 2 + level;
     }
-    return Force + level;
+    return force + level;
 }
 
 void Player::updateForce() {
-    if (job->usingMagic()){
-        Force++;
-    }else{
-        Force--;
-        Force = std::max(0,Force);
+    if (job->usingMagic()) {
+        force++;
+    } else {
+        force = std::max(0, force - 1);
     }
 }
 
-int Player::payhealth() {
+int Player::buyPotions() {
+    const int price = 5;
+    const int healing = 10;
     int amount = 0;
     if (character->getCharacter() == "Responsible") {
-        if (job->getJob() == "Warrior") {
-            while (current_HP < 150 && coins >= 5) {
-                coins -= 5;
-                current_HP += 10;
-                current_HP = std::min(150, current_HP);
-                amount++;
-            }
-        } else if (job->getJob() != "Warrior") {
-            while (current_HP < 100 && coins >= 5) {
-                coins -= 5;
-                current_HP += 10;
-                current_HP = std::min(100, current_HP);
-                amount++;
-            }
+        while (currentHP < maxHP && coins >= price) {
+            coins -= price;
+            currentHP = std::min(maxHP, currentHP + healing);
+            amount++;
+        }
+    } else if (currentHP < 50 && coins >= price) {
+        coins -= price;
+        currentHP += healing;
+        amount++;
+    }
+    return amount;
+}
+
+string Player::playEncounter(const std::shared_ptr<Encounter>& encounter) {
+    const string type = encounter->getType();
+
+    if (type == "SolarEclipse") {
+        const int previousForce = force;
+        updateForce();
+        return std::to_string(force - previousForce);
+    }
+    if (type == "PotionsMerchant") {
+        return std::to_string(buyPotions());
+    }
+
+    const bool won = getCombatPower() > encounter->getCombatPower();
+    if (won) {
+        level++;
+        coins += encounter->getLoot();
+        if (job->getStrategy() == "CloseFighter") {
+            currentHP = std::max(0, currentHP - 10);
         }
     } else {
-            if (getHealthPoints() < 50 && coins >= 5) {
-                coins -= 5;
-                current_HP += 10;
-                amount++;
-            }
-        }
-        return amount;
+        currentHP = std::max(0, currentHP - encounter->getDamage());
     }
-
-
-///////////////////////// if the monster is balrog we need to increa the competpower by 2 for each round" //////
-    string Player::playEncounter(const std::shared_ptr<Encounter> &clash) {
-        std::string clashking = clash->getType();
-        std::string jobTupe = job->getJob();
-        std::string strategy = job->getstrategy();
-        std::string charecterTupe = character->getCharacter();
-
-        int combatpower = getCompetPower();
-        if (clashking == "Snail" || clashking == "Slime" || clashking == "Balrog" || clashking == "Pack") {
-
-            if (combatpower > clash->getcombatPower()) {
-                level++;
-                coins += clash->getloot();
-                if (strategy == "CloseFighter") {
-                    current_HP -= 10;
-                    current_HP = std::max(0, current_HP);
-                }
-
-
-                if (clashking == "Balrog") {
-                    auto balrog = std::dynamic_pointer_cast<Balrog>(clash); // Dynamic cast
-                    if (balrog) {
-                        balrog->increaseCombatPower();
-                    }
-                }
-
-                if (clashking == "Pack") {
-                    auto pack = std::dynamic_pointer_cast<Pack>(clash); // Dynamic cast to Pack
-                    if (pack) {
-                        int balrogCount = 0;
-
-                        // Count the number of Balrog monsters in the pack
-                        for (const auto &monster: pack->getMonsters()) {
-                            if (monster->getType() == "Balrog") {
-                                ++balrogCount;
-                            }
-                        }
-
-                        // Increase the combat power of the Pack based on the number of Balrogs
-                        if (balrogCount > 0) {
-                            pack->increaseCombatPower(balrogCount);
-                        }
-                    }
-                }
-                return "win";
-
-            } else {
-                current_HP -= clash->getdamage();
-                current_HP = std::max(0, current_HP);
-                if (clashking == "Balrog") {
-                    auto balrog = std::dynamic_pointer_cast<Balrog>(clash); // Dynamic cast
-                    if (balrog) {
-                        balrog->increaseCombatPower();
-                    }
-                }
-
-                if (clashking == "Pack") {
-                    auto pack = std::dynamic_pointer_cast<Pack>(clash); // Dynamic cast to Pack
-                    if (pack) {
-                        int balrogCount = 0;
-
-                        // Count the number of Balrog monsters in the pack
-                        for (const auto &monster: pack->getMonsters()) {
-                            if (monster->getType() == "Balrog") {
-                                ++balrogCount;
-                            }
-                        }
-
-                        // Increase the combat power of the Pack based on the number of Balrogs
-                        if (balrogCount > 0) {
-                            pack->increaseCombatPower(balrogCount);
-                        }
-                    }
-                }
-                return "Lost";
-            }
-        } else if (clashking == "SolarEclipse") {
-            int prev = Force;
-            updateForce();
-            return std::to_string(Force - prev);
-
-        } else if (clashking == "PotionsMerchant") {
-            int amount = payhealth();
-            return std::to_string(amount);
-        }
-        return ""; // test
-
-    }
-
-
+    strengthenBalrogs(encounter);
+    return won ? "Won" : "Lost";
+}
