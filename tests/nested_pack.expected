@@ -1,0 +1,61 @@
+Game is about to start!
+These are the players:
+
+1. Daniel, Warrior with Responsible character (level 1, force 5)
+2. Regev, Magician with RiskTaking character (level 1, force 5)
+
+----------------------------------------
+
+New round starts!
+
+Turn: 1
+Player: Daniel, Warrior with Responsible character (level 1, force 5)
+Event: Pack of 2 members (power 35, loot 202, damage 18012)
+Daniel lost the encounter and took 18012 damage!
+
+Turn: 2
+Player: Regev, Magician with RiskTaking character (level 1, force 5)
+Event: Snail (power 5, loot 2, damage 10)
+Regev won the encounter, gained 2 coins and leveled up!
+
+Round has ended!
+Leader board is as follows:
+Ranking    Player Name     Level     Force HP    Coins
+1          Regev           2         5     100   12
+2          Daniel          1         5     0     10
+
+----------------------------------------
+
+New round starts!
+
+Turn: 3
+Player: Regev, Magician with RiskTaking character (level 2, force 5)
+Event: PotionsMerchant
+Regev bought 0 potions!
+
+Round has ended!
+Leader board is as follows:
+Ranking    Player Name     Level     Force HP    Coins
+1          Regev           2         5     100   12
+2          Daniel          1         5     0     10
+
+----------------------------------------
+
+New round starts!
+
+Turn: 4
+Player: Regev, Magician with RiskTaking character (level 2, force 5)
+Event: Pack of 2 members (power 39, loot 202, damage 18012)
+Regev lost the encounter and took 18012 damage!
+
+Round has ended!
+Leader board is as follows:
+Ranking    Player Name     Level     Force HP    Coins
+1          Regev           2         5     0     12
+2          Daniel          1         5     0     10
+
+----------------------------------------
+
+Game is over!
+There are no winners in this game.
+Better luck next time!

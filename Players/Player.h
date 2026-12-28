@@ -1,39 +1,16 @@
 #ifndef PLAYER_H
 #define PLAYER_H
-#pragma once
 
 #include <string>
-#include "memory"
-#include "algorithm"
-#include "../Events/Event.h"
+#include <memory>
+
 using std::string;
 
 class Encounter;
 
-//class PlayerStrategy {
-//public:
-//    virtual string getStrategy() = 0;
-//};
-//
-//// Concrete Strategy for Close Fighting
-//class CloseFighter : public PlayerStrategy {
-//public:
-//    string getStrategy() override {
-//        return "CloseFighter";
-//    }
-//};
-//
-//// Concrete Strategy for Distance Fighting
-//class DistanceFighter : public PlayerStrategy {
-//public:
-//    string getStrategy() override {
-//        return "DistanceFighter";
-//    }
-//
-//};
-
 class Character {
 public:
+    virtual ~Character() = default;
     virtual string getCharacter()=0;
 };
 
@@ -48,21 +25,18 @@ class RiskTaking : public Character {
     }
 };
 
-
-
-class Jop {
-//protected:
-//    std::unique_ptr<PlayerStrategy> strategy;
+class Job {
 public:
+    virtual ~Job() = default;
     virtual string getJob()=0;
-    virtual string getstrategy() = 0;
+    virtual string getStrategy() = 0;
     virtual bool usingMagic() = 0;
 };
-class Warrior : public Jop{
+class Warrior : public Job{
     string getJob() override {
         return "Warrior";
     }
-    string getstrategy() override {
+    string getStrategy() override {
         return "CloseFighter";
     }
     bool usingMagic() override {
@@ -70,22 +44,22 @@ class Warrior : public Jop{
     }
 
 };
-class Archer : public Jop{
+class Archer : public Job{
     string getJob() override {
         return "Archer";
     }
-    string getstrategy() override {
+    string getStrategy() override {
         return "DistanceFighter";
     }
     bool usingMagic() override {
         return false;
     }
 };
-class Magician : public Jop{
+class Magician : public Job{
     string getJob() override {
         return "Magician";
     }
-    string getstrategy() override {
+    string getStrategy() override {
         return "DistanceFighter";
     }
     bool usingMagic() override {
@@ -93,27 +67,20 @@ class Magician : public Jop{
     }
 };
 
-
-
-
-
 class Player {
 protected:
     string name;
     int level;
-    int Force;
-    int current_HP;
-    int Max_HP;
+    int force;
+    int currentHP;
+    int maxHP;
     int coins;
 
-    std::shared_ptr<Jop> job;
+    std::shared_ptr<Job> job;
     std::shared_ptr<Character> character;
 
-
 public:
-    /// constructor ///
-    Player(string& name1 , std::shared_ptr<Jop>& job1 , std::shared_ptr<Character>& character1);
-
+    Player(const string& name, const std::shared_ptr<Job>& job, const std::shared_ptr<Character>& character);
 
     /**
      * Gets the description of the player
@@ -157,17 +124,13 @@ public:
     */
     int getCoins() const;
 
-    int getCompetPower();
-
+    int getCombatPower() const;
 
     void updateForce();
 
-    int payhealth();
-    string playEncounter(const std::shared_ptr<Encounter>& clash);
-
-
+    int buyPotions();
+    string playEncounter(const std::shared_ptr<Encounter>& encounter);
 
 };
-
 
 #endif // PLAYER_H
