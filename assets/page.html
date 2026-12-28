@@ -14,6 +14,15 @@
     <canvas id="canvas" width="960" height="540" tabindex="0"></canvas>
     <script>
         var Module = { canvas: document.getElementById("canvas") };
+
+        // The game reads the mouse once per frame, so it would miss a click that starts and ends within one.
+        // Passing the release on a little later keeps the button down long enough to be seen.
+        Module.canvas.addEventListener("mouseup", (event) => {
+            if (event.isTrusted) {
+                event.stopImmediatePropagation();
+                setTimeout(() => Module.canvas.dispatchEvent(new MouseEvent("mouseup", event)), 50);
+            }
+        }, true);
     </script>
     {{{ SCRIPT }}}
 </body>
