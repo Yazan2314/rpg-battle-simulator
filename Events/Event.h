@@ -9,14 +9,20 @@ using std::shared_ptr;
 using std::string;
 using std::vector;
 
+class Player;
+
 class Encounter {
 public:
     virtual ~Encounter() = default;
     virtual string getDescription() const = 0;
     virtual string getType() const = 0;
-    virtual int getCombatPower() const { return 0; }
-    virtual int getLoot() const { return 0; }
-    virtual int getDamage() const { return 0; }
+
+    /**
+     * Plays the encounter in a single step, the way the text version does
+     *
+     * @return - a message that says what happened to the player
+    */
+    virtual string play(Player& player) = 0;
 };
 
 /* ---------------------------------- Monsters ---------------------------------- */
@@ -31,12 +37,23 @@ protected:
         : combatPower(combatPower), loot(loot), damage(damage) {}
 
 public:
-    int getCombatPower() const override { return combatPower; }
-    int getLoot() const override { return loot; }
-    int getDamage() const override { return damage; }
+    int getCombatPower() const { return combatPower; }
+    int getLoot() const { return loot; }
+    int getDamage() const { return damage; }
 
-    /** Adds 2 combat power for each of the given number of monsters */
-    void increaseCombatPower(int num = 1) { combatPower += 2 * num; }
+    string play(Player& player) override;
+
+    /** Called when a fight ends with a winner, for monsters that change after every fight */
+    virtual void afterFight() {}
+
+    /** @return - the health the monster starts a turn-based battle with */
+    virtual int getHealthPoints() const { return 4 * combatPower; }
+
+    /** @return - true if the monster uses its big attack in the given turn of a battle, starting from 1 */
+    virtual bool isBigAttack(int turn) const { return turn % 3 == 0; }
+
+    /** @return - how much health the monster's attack takes in the given turn of a battle */
+    virtual int getAttack(int turn) const { return isBigAttack(turn) ? damage : combatPower / 2; }
 
     string getDescription() const override {
         return getType() + " (power " + std::to_string(combatPower) + ", loot " + std::to_string(loot) +
@@ -60,20 +77,16 @@ class Balrog : public Monster {
 public:
     Balrog() : Monster(15, 100, 9001) {}
     string getType() const override { return "Balrog"; }
+    void afterFight() override { combatPower += 2; }
 };
 
 /** A group of monsters that fights as one: its stats are the sum of its members' */
 class Pack : public Monster {
-    int size;
     vector<shared_ptr<Monster>> monsters;
 
 public:
-    /**
-     * @param monsters - every monster in the pack, including those of nested packs
-     * @param size - number of direct members, where a nested pack counts as one
-    */
-    Pack(const vector<shared_ptr<Monster>>& monsters, int size)
-        : Monster(0, 0, 0), size(size), monsters(monsters) {
+    /** @param monsters - the members of the pack, which can be packs too */
+    explicit Pack(const vector<shared_ptr<Monster>>& monsters) : Monster(0, 0, 0), monsters(monsters) {
         for (const auto& monster : monsters) {
             combatPower += monster->getCombatPower();
             loot += monster->getLoot();
@@ -83,8 +96,15 @@ public:
 
     const vector<shared_ptr<Monster>>& getMonsters() const { return monsters; }
     string getType() const override { return "Pack"; }
+    void afterFight() override {
+        combatPower = 0;
+        for (const auto& monster : monsters) {
+            monster->afterFight();
+            combatPower += monster->getCombatPower();
+        }
+    }
     string getDescription() const override {
-        return "Pack of " + std::to_string(size) + " members (power " + std::to_string(combatPower) +
+        return "Pack of " + std::to_string(monsters.size()) + " members (power " + std::to_string(combatPower) +
                ", loot " + std::to_string(loot) + ", damage " + std::to_string(damage) + ")";
     }
 };
@@ -99,11 +119,13 @@ public:
 class SolarEclipse : public SpecialEvent {
 public:
     string getType() const override { return "SolarEclipse"; }
+    string play(Player& player) override;
 };
 
 class PotionsMerchant : public SpecialEvent {
 public:
     string getType() const override { return "PotionsMerchant"; }
+    string play(Player& player) override;
 };
 
 /* ------------------------------------ Event ----------------------------------- */

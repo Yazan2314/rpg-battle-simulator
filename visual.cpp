@@ -1,5 +1,5 @@
 // The visual version of the game: draws the turns of a MatamStory with raylib and lets the user play the hero.
-// The rules themselves are in MatamStory, Player and Event, which the text version uses too.
+// The rules themselves are in Battle, Player and Event.
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +15,7 @@
 #include <emscripten/emscripten.h>
 #endif
 
+#include "Battle.h"
 #include "MatamStory.h"
 #include "Utilities.h"
 
@@ -31,9 +32,13 @@ const float GROUND = 400; // Where the feet of the players and the monsters are
 const float PLAYER_X = 190;
 const float ENCOUNTER_X = 600;
 
-const float ROLL_SECONDS = 0.8f;
+const float ROLL_SECONDS = 0.6f;
 const float STRIKE_SECONDS = 0.35f;
-const float RIVAL_DECISION_SECONDS = 1.0f;
+const float MONSTER_WAIT_SECONDS = 0.5f; // Between the player's move and the monster's strike
+const float NOTE_SECONDS = 0.9f;
+const float RIVAL_DECISION_SECONDS = 0.7f;
+const float RIVAL_SPEED = 1.5f;
+const float SKIPPING_SPEED = 10;
 const float RESULT_SECONDS = 2.2f;
 const float CLICK_DELAY_SECONDS = 0.3f; // Ignores extra clicks when the screen has just changed
 
@@ -85,9 +90,9 @@ struct Hero {
 };
 
 const vector<Hero> HEROES = {
-    {"Warrior", "Daniel", "Responsible", "150 health, 10 coins", "Strong, but wins hurt"},
-    {"Archer", "Baraa", "RiskTaking", "100 health, 20 coins", "Weaker, but starts rich"},
-    {"Magician", "Regev", "RiskTaking", "100 health, 10 coins", "Eclipses add force"},
+    {"Warrior", "Daniel", "RiskTaking", "150 health, 10 coins", "Strong, but wins hurt"},
+    {"Archer", "Baraa", "Responsible", "100 health, 20 coins", "Quick shot is safe"},
+    {"Magician", "Regev", "RiskTaking", "100 health, 10 coins", "Powerful fireball"},
 };
 
 std::mt19937& getRandomGenerator() {
@@ -121,7 +126,7 @@ std::unique_ptr<MatamStory> createGame(const string& heroJob) {
 /* --------------------------------- Game window -------------------------------- */
 
 class GameWindow {
-    enum class Phase { ChoosingJob, Deciding, Rolling, Striking, Result, GameOver };
+    enum class Phase { ChoosingJob, Deciding, Rolling, PlayerMove, MonsterAttack, Result, GameOver };
 
     Texture2D sprites;
     Texture2D background;
@@ -131,20 +136,25 @@ class GameWindow {
     std::unique_ptr<MatamStory> game;
     size_t playerIndex = 0;
     shared_ptr<Encounter> encounter;
+    std::unique_ptr<Battle> battle; // Empty when the encounter isn't a monster
     Phase phase = Phase::ChoosingJob;
     float phaseSeconds = 0;
 
+    Move move = Move::Attack;
     int roll = 0;
-    string rollDetails;
-    bool isWinning = false;
-    bool isRunning = false;
+    string playerNote; // Short notes above the player and the monster, such as "-12"
+    string monsterNote;
+    bool isSkippingRival = false;
     string message;
     Color messageColor = CREAM;
 
     Player& getPlayer() const { return *game->getPlayers()[playerIndex]; }
     const Player& getHero() const { return *game->getPlayers().front(); }
     bool isHeroTurn() const { return playerIndex == 0; }
-    bool isFight() const { return encounter->getCombatPower() > 0; }
+    bool isAttacking() const { return move == Move::Attack || move == Move::Skill; }
+    bool isMonsterDead() const { return battle->getMonsterHealth() == 0; }
+
+    int rollDie() const { return std::uniform_int_distribution<int>(1, 6)(getRandomGenerator()); }
 
     void setPhase(Phase newPhase) {
         phase = newPhase;
@@ -167,42 +177,67 @@ class GameWindow {
 
     void startTurn() {
         encounter = game->nextEvent()->getEncounter();
+        const auto monster = std::dynamic_pointer_cast<Monster>(encounter);
+        battle = monster ? std::make_unique<Battle>(getPlayer(), *monster) : nullptr;
         roll = 0;
-        isRunning = false;
+        playerNote.clear();
+        monsterNote.clear();
+        isSkippingRival = false;
         setPhase(Phase::Deciding);
         if (encounter->getType() == "SolarEclipse") {
-            const int previousForce = getPlayer().getForce();
-            getPlayer().updateForce();
-            const int effect = getPlayer().getForce() - previousForce;
             play("eclipse");
-            showResult(getSolarEclipseMessage(getPlayer(), effect), effect > 0 ? HEALTH : CREAM);
+            showResult(encounter->play(getPlayer()), CREAM);
         }
     }
 
-    void startFight() {
-        roll = std::uniform_int_distribution<int>(1, 6)(getRandomGenerator());
-        isWinning = roll > 6 - getPlayer().countWinningRolls(*encounter);
-        const int power = getPlayer().getCombatPower();
-        rollDetails = to_string(power) + " + " + to_string(roll) + " = " + to_string(power + roll);
-        play("roll");
-        setPhase(Phase::Rolling);
+    void startMove(Move newMove) {
+        move = newMove;
+        if (move == Move::Run) {
+            battle->playMove(move, 0);
+            play("run");
+            showResult(getPlayer().getName() + " ran away", CREAM);
+        } else if (isAttacking()) {
+            roll = rollDie();
+            play("roll");
+            setPhase(Phase::Rolling);
+        } else {
+            setPhase(Phase::PlayerMove);
+        }
     }
 
-    void finishFight() {
-        const int damage = encounter->getDamage();
-        if (getPlayer().fight(encounter, roll)) {
+    void finishMove() {
+        const int previousHealth = getPlayer().getHealthPoints();
+        const int previousMonsterHealth = battle->getMonsterHealth();
+        battle->playMove(move, roll);
+
+        const int healthChange = getPlayer().getHealthPoints() - previousHealth;
+        playerNote = healthChange == 0 ? "" : (healthChange > 0 ? "+" : "") + to_string(healthChange);
+        monsterNote = isAttacking() ? to_string(battle->getMonsterHealth() - previousMonsterHealth) : "";
+        if (isMonsterDead()) {
             play("win");
-            showResult(getEncounterWonMessage(getPlayer(), encounter->getLoot()), GOLD_COLOR);
+            const auto monster = std::dynamic_pointer_cast<Monster>(encounter);
+            showResult(getEncounterWonMessage(getPlayer(), monster->getLoot()), GOLD_COLOR);
         } else {
+            play(isAttacking() ? "hit" : "buy");
+            setPhase(Phase::MonsterAttack);
+        }
+    }
+
+    void finishMonsterAttack() {
+        const int previousHealth = getPlayer().getHealthPoints();
+        battle->playMonsterAttack();
+
+        const int damage = previousHealth - getPlayer().getHealthPoints();
+        playerNote = damage > 0 ? "-" + to_string(damage) : "Blocked";
+        monsterNote.clear();
+        roll = 0;
+        if (getPlayer().getHealthPoints() == 0) {
             play("lose");
             showResult(getEncounterLostMessage(getPlayer(), damage), DANGER);
+        } else {
+            play(damage > 0 ? "hurt" : "buy");
+            setPhase(Phase::Deciding);
         }
-    }
-
-    void run() {
-        isRunning = true;
-        play("run");
-        showResult(getPlayer().getName() + " ran away", CREAM);
     }
 
     void showResult(const string& text, Color color) {
@@ -212,13 +247,16 @@ class GameWindow {
     }
 
     void playRivalTurn() {
-        if (!isFight()) {
-            showResult(getPotionsPurchaseMessage(getPlayer(), getPlayer().buyPotions()), CREAM);
-        } else if (getPlayer().wantsToFight(*encounter)) {
-            startFight();
-        } else {
-            run();
+        Player& rival = getPlayer();
+        if (battle) {
+            startMove(rival.getCharacter()->chooseMove(*battle));
+            return;
         }
+        const int previousPotions = rival.getPotions();
+        const int previousForce = rival.getForce();
+        while (rival.getCharacter()->prefersPotion(rival) ? rival.packPotion() : rival.train()) {}
+        showResult(rival.getName() + " bought " + to_string(rival.getPotions() - previousPotions) + " potions and " +
+                   to_string(rival.getForce() - previousForce) + " force", CREAM);
     }
 
     void finishTurn() {
@@ -234,16 +272,24 @@ class GameWindow {
     }
 
     void update() {
-        phaseSeconds += GetFrameTime();
+        const bool isClicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_SPACE);
+        float speed = 1;
+        if (phase != Phase::Result && phase != Phase::GameOver && phase != Phase::ChoosingJob && !isHeroTurn()) {
+            isSkippingRival = isSkippingRival || isClicked;
+            speed = isSkippingRival ? SKIPPING_SPEED : RIVAL_SPEED;
+        }
+        phaseSeconds += GetFrameTime() * speed;
+
         if (phase == Phase::Deciding && !isHeroTurn() && phaseSeconds > RIVAL_DECISION_SECONDS) {
             playRivalTurn();
         } else if (phase == Phase::Rolling && phaseSeconds > ROLL_SECONDS) {
-            setPhase(Phase::Striking);
-        } else if (phase == Phase::Striking && phaseSeconds > STRIKE_SECONDS) {
-            finishFight();
+            setPhase(Phase::PlayerMove);
+        } else if (phase == Phase::PlayerMove && phaseSeconds > STRIKE_SECONDS) {
+            finishMove();
+        } else if (phase == Phase::MonsterAttack && phaseSeconds > MONSTER_WAIT_SECONDS + STRIKE_SECONDS) {
+            finishMonsterAttack();
         } else if (phase == Phase::Result) {
-            const bool isSkipped = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_SPACE);
-            if (phaseSeconds > RESULT_SECONDS || (isSkipped && phaseSeconds > CLICK_DELAY_SECONDS)) {
+            if (phaseSeconds > RESULT_SECONDS || (isClicked && phaseSeconds > CLICK_DELAY_SECONDS)) {
                 finishTurn();
             }
         }
@@ -276,6 +322,13 @@ class GameWindow {
                ((isHovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(key));
     }
 
+    void drawHealthBar(float x, float y, float width, int points, int maxPoints) const {
+        const float health = static_cast<float>(points) / maxPoints;
+        DrawRectangleRec({x, y, width, 22}, PANEL_LIGHT);
+        DrawRectangleRec({x, y, width * health, 22}, health > 0.3f ? HEALTH : DANGER);
+        drawCentered(to_string(points) + "/" + to_string(maxPoints), x + width / 2, y + 1, 20, WHITE);
+    }
+
     void drawPlayerPanel(const Player& player, float x, bool isPlaying) const {
         const bool isDead = player.getHealthPoints() == 0;
         DrawRectangleRec({x, 10, 304, 86}, PANEL);
@@ -287,11 +340,7 @@ class GameWindow {
         const string level = "Level " + to_string(player.getLevel());
         DrawText(level.c_str(), static_cast<int>(x) + 292 - MeasureText(level.c_str(), 20), 20, 20, CREAM);
 
-        const float health = static_cast<float>(player.getHealthPoints()) / player.getMaxHealthPoints();
-        DrawRectangle(left, 42, 210, 22, PANEL_LIGHT);
-        DrawRectangle(left, 42, static_cast<int>(210 * health), 22, health > 0.3f ? HEALTH : DANGER);
-        const string points = to_string(player.getHealthPoints()) + "/" + to_string(player.getMaxHealthPoints());
-        drawCentered(points, left + 105.0f, 43, 20, WHITE);
+        drawHealthBar(x + 82, 42, 210, player.getHealthPoints(), player.getMaxHealthPoints());
 
         drawSprite("Coin", x + 90, 92, 1);
         DrawText(to_string(player.getCoins()).c_str(), left + 24, 68, 20, GOLD_COLOR);
@@ -303,33 +352,42 @@ class GameWindow {
         float x = PLAYER_X;
         Color tint = WHITE;
         Job& job = *getPlayer().getJob();
-        const bool isClose = job.getStrategy() == "CloseFighter";
-        if (phase == Phase::Striking && isWinning) {
+        const bool isRunning = battle && move == Move::Run && phase == Phase::Result;
+        if (phase == Phase::PlayerMove && isAttacking()) {
             const float progress = phaseSeconds / STRIKE_SECONDS;
-            if (isClose) {
+            if (job.getStrategy() == "CloseFighter") {
                 x += (ENCOUNTER_X - PLAYER_X - 130) * progress;
             } else {
                 const float projectileX = PLAYER_X + 90 + (ENCOUNTER_X - PLAYER_X - 90) * progress;
-                drawSprite(job.usingMagic() ? "Magic" : "Arrow", projectileX, GROUND - 25, 3);
+                drawSprite(job.usingMagic() ? "Magic" : "Arrow", projectileX, GROUND - 25,
+                           move == Move::Skill ? 5 : 3);
             }
-        } else if (phase == Phase::Result && isRunning) {
+        } else if (isRunning) {
             x -= 700 * phaseSeconds;
-        } else if (phase == Phase::Result && roll > 0 && !isWinning && phaseSeconds < 0.5f) {
+        } else if (phase == Phase::Deciding && playerNote[0] == '-' && phaseSeconds < 0.3f) {
             x -= 20;
             tint = DANGER;
         }
         const bool isDead = getPlayer().getHealthPoints() == 0;
         drawSprite(isDead ? "Grave" : job.getJob(), x, GROUND, 5, tint);
         if (!isRunning && !isDead) {
-            drawLabel("Power " + to_string(getPlayer().getCombatPower()), PLAYER_X, CREAM);
+            drawLabel("Power " + to_string(getPlayer().getCombatPower()), PLAYER_X, GROUND - 200, CREAM);
+            drawNote(playerNote, PLAYER_X, playerNote[0] == '-' ? DANGER : HEALTH);
         }
     }
 
-    /** Draws a label above the head of a player or a monster */
-    void drawLabel(const string& text, float x, Color color) const {
+    void drawLabel(const string& text, float x, float y, Color color) const {
         const float width = MeasureText(text.c_str(), 20) + 24.0f;
-        DrawRectangleRec({x - width / 2, GROUND - 200, width, 30}, PANEL);
-        drawCentered(text, x, GROUND - 195, 20, color);
+        DrawRectangleRec({x - width / 2, y, width, 30}, PANEL);
+        drawCentered(text, x, y + 5, 20, color);
+    }
+
+    /** Draws a short note that rises above a player or a monster and disappears */
+    void drawNote(const string& note, float x, Color color) const {
+        const bool isAfterStrike = phase == Phase::Deciding || phase == Phase::MonsterAttack || phase == Phase::Result;
+        if (!note.empty() && isAfterStrike && phaseSeconds < NOTE_SECONDS) {
+            drawLabel(note, x, GROUND - 265 - 25 * phaseSeconds, color);
+        }
     }
 
     void drawEncounter() const {
@@ -349,9 +407,10 @@ class GameWindow {
 
         float x = ENCOUNTER_X;
         float opacity = 1;
-        if (phase == Phase::Striking && !isWinning) {
-            x -= (ENCOUNTER_X - PLAYER_X - 130) * phaseSeconds / STRIKE_SECONDS;
-        } else if (phase == Phase::Result && roll > 0 && isWinning) {
+        if (phase == Phase::MonsterAttack) {
+            const float progress = std::max(0.0f, phaseSeconds - MONSTER_WAIT_SECONDS) / STRIKE_SECONDS;
+            x -= (ENCOUNTER_X - PLAYER_X - 130) * progress;
+        } else if (battle && isMonsterDead()) {
             opacity = std::max(0.0f, 1 - phaseSeconds * 2);
         }
         const float spacing = 150;
@@ -360,8 +419,15 @@ class GameWindow {
             drawSprite(name, x, GROUND, 5, Fade(WHITE, opacity));
             x += spacing;
         }
-        if (isFight() && phase != Phase::Result) {
-            drawLabel("Power " + to_string(encounter->getCombatPower()), ENCOUNTER_X, DANGER);
+        if (battle) {
+            drawNote(monsterNote, ENCOUNTER_X, GOLD_COLOR);
+        }
+        if (battle && phase != Phase::Result) {
+            drawHealthBar(ENCOUNTER_X - 80, GROUND - 196, 160, battle->getMonsterHealth(),
+                          battle->getMonsterMaxHealth());
+            const string attack = battle->isBigAttackNext() ? "BIG attack next: " : "Next attack: ";
+            drawLabel(attack + to_string(battle->getNextAttack()), ENCOUNTER_X, GROUND - 230,
+                      battle->isBigAttackNext() ? DANGER : CREAM);
         }
     }
 
@@ -370,7 +436,7 @@ class GameWindow {
         const int side = phase == Phase::Rolling ? static_cast<int>(GetTime() * 15) % 6 + 1 : roll;
         const float size = 76;
         const float x = (PLAYER_X + ENCOUNTER_X - size) / 2;
-        const float y = 130;
+        const float y = 160;
         DrawRectangleRec({x - 4, y - 4, size + 8, size + 8}, PANEL);
         DrawRectangleRec({x, y, size, size}, CREAM);
         const auto drawDot = [&](int column, int row) {
@@ -391,35 +457,45 @@ class GameWindow {
             drawDot(0, 1);
             drawDot(2, 1);
         }
-        if (phase != Phase::Rolling) {
-            drawCentered(rollDetails, x + size / 2, y + size + 10, 20, PANEL);
-        }
     }
 
     void drawHeroFightChoices() {
-        const int winningRolls = getPlayer().countWinningRolls(*encounter);
-        string chance = "You can't win this one";
-        if (winningRolls == 6) {
-            chance = "You will win";
-        } else if (winningRolls > 0) {
-            chance = "Roll " + to_string(7 - winningRolls) + " or more";
-        }
-        const string stakes = encounter->getType() + ": win " + to_string(encounter->getLoot()) +
-                              " coins and a level, or lose " + to_string(encounter->getDamage()) + " health";
-        drawCentered(stakes, WIDTH / 2.0f, 428, 20, CREAM);
-        if (drawButton({190, 456, 280, 70}, "1. Fight", chance, KEY_ONE, winningRolls > 0)) {
-            startFight();
-        } else if (drawButton({490, 456, 280, 70}, "2. Run", "Nothing happens", KEY_TWO)) {
-            run();
+        const Player& hero = getPlayer();
+        const int power = hero.getCombatPower();
+        const bool canUseSkill = battle->canPlay(Move::Skill);
+        const auto monster = std::dynamic_pointer_cast<Monster>(encounter);
+        drawCentered("Beat the " + encounter->getType() + " to win " + to_string(monster->getLoot()) +
+                     " coins and a level", WIDTH / 2.0f, 428, 20, CREAM);
+
+        struct Choice {
+            Move move;
+            string title;
+            string details;
+        };
+        const vector<Choice> choices = {
+            {Move::Attack, "Attack", to_string(power + 1) + " to " + to_string(power + 6)},
+            {Move::Defend, "Defend", "Block attack"},
+            {Move::Skill, hero.getJob()->getSkillName(), canUseSkill ? hero.getJob()->getSkillDetails() : "Used"},
+            {Move::Potion, "Potion", "You have " + to_string(hero.getPotions())},
+            {Move::Run, "Run", "End the fight"},
+        };
+        for (size_t i = 0; i < choices.size(); ++i) {
+            const Choice& choice = choices[i];
+            if (drawButton({10 + 189.0f * i, 456, 184, 70}, to_string(i + 1) + ". " + choice.title, choice.details,
+                           KEY_ONE + static_cast<int>(i), battle->canPlay(choice.move))) {
+                startMove(choice.move);
+                return;
+            }
         }
     }
 
     void drawHeroShopChoices() {
         Player& hero = getPlayer();
-        const bool canHeal = hero.getHealthPoints() < hero.getMaxHealthPoints() && hero.getCoins() >= 5;
-        drawCentered("The merchant has potions, and can train you", WIDTH / 2.0f, 428, 20, CREAM);
-        if (drawButton({50, 456, 280, 70}, "1. Potion: 5 coins", "+10 health", KEY_ONE, canHeal)) {
-            hero.buyPotion();
+        const bool canBuyPotion = hero.getCoins() >= 5;
+        drawCentered("Potions heal 30 health during a fight, and training makes you stronger", WIDTH / 2.0f, 428, 20, CREAM);
+        if (drawButton({50, 456, 280, 70}, "1. Potion: 5 coins", "You have " + to_string(hero.getPotions()), KEY_ONE,
+                       canBuyPotion)) {
+            hero.packPotion();
             play("buy");
         } else if (drawButton({340, 456, 280, 70}, "2. Train: 10 coins", "+1 force", KEY_TWO, hero.getCoins() >= 10)) {
             hero.train();
@@ -429,10 +505,23 @@ class GameWindow {
         }
     }
 
+    string getMoveMessage() const {
+        const string name = getPlayer().getName();
+        if (phase == Phase::MonsterAttack) {
+            return "The " + encounter->getType() + " attacks " + name;
+        }
+        switch (move) {
+            case Move::Defend: return name + " defends";
+            case Move::Potion: return name + " drinks a potion";
+            case Move::Skill: return name + " uses " + getPlayer().getJob()->getSkillName();
+            default: return name + " attacks";
+        }
+    }
+
     void drawTurn() {
         drawEncounter();
         drawPlayer();
-        if (roll > 0) {
+        if (roll > 0 && phase != Phase::Result) {
             drawDie();
         }
         float x = 12;
@@ -446,10 +535,10 @@ class GameWindow {
             drawCentered(message, WIDTH / 2.0f, 455, 20, messageColor);
             drawCentered("Click to continue", WIDTH / 2.0f, 490, 20, MUTED);
         } else if (phase != Phase::Deciding) {
-            drawCentered("Rolling the die...", WIDTH / 2.0f, 455, 20, CREAM);
+            drawCentered(getMoveMessage(), WIDTH / 2.0f, 455, 20, CREAM);
         } else if (!isHeroTurn()) {
             drawCentered(getPlayer().getName() + "'s turn", WIDTH / 2.0f, 455, 20, CREAM);
-        } else if (isFight()) {
+        } else if (battle) {
             drawHeroFightChoices();
         } else {
             drawHeroShopChoices();
@@ -515,6 +604,7 @@ public:
         background = LoadTexture(ASSETS_PATH "/background.png");
         sounds = {{"roll", createBeep(300, 500, 0.15f)}, {"win", createBeep(400, 1000, 0.4f)},
                   {"lose", createBeep(300, 70, 0.5f)},   {"run", createBeep(600, 300, 0.2f)},
+                  {"hit", createBeep(500, 250, 0.12f)},  {"hurt", createBeep(200, 90, 0.2f)},
                   {"buy", createBeep(800, 1200, 0.15f)}, {"eclipse", createBeep(150, 90, 0.8f)}};
     }
 

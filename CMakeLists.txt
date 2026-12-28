@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(GAME_FILES MatamStory.cpp Utilities.cpp Players/Player.cpp)
+set(GAME_FILES MatamStory.cpp Battle.cpp Utilities.cpp Events/Event.cpp Players/Player.cpp)
 
 add_executable(MatamStory main.cpp ${GAME_FILES})
 target_include_directories(MatamStory PRIVATE .)
@@ -51,3 +51,8 @@ foreach(EXPECTED ${EXPECTED_FILES})
             -P ${CMAKE_SOURCE_DIR}/tests/run_test.cmake)
     set_tests_properties(${NAME} PROPERTIES TIMEOUT 10)
 endforeach()
+
+add_executable(battle_test tests/battle_test.cpp ${GAME_FILES})
+target_include_directories(battle_test PRIVATE .)
+target_compile_options(battle_test PRIVATE -Wall -Wextra -pedantic)
+add_test(NAME battle COMMAND battle_test)
