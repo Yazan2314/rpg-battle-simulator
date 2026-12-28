@@ -1,0 +1,39 @@
+name: Browser version
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container: emscripten/emsdk:7.0.5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          emcmake cmake -S . -B build -DVISUAL=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target visual
+          mkdir site
+          cp build/index.html build/index.js build/index.wasm site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  # Puts the game on GitHub Pages
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

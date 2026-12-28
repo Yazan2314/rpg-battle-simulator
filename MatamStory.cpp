@@ -15,7 +15,6 @@ using std::vector;
 
 namespace {
 
-const int FINAL_LEVEL = 10;
 const size_t MIN_EVENTS = 2;
 const size_t MIN_PLAYERS = 2;
 const size_t MAX_PLAYERS = 6;
@@ -174,10 +173,15 @@ MatamStory::MatamStory(istream& eventsStream, istream& playersStream) : turnInde
     }
 }
 
-void MatamStory::playTurn(Player& player) {
+shared_ptr<Event> MatamStory::nextEvent() {
     const shared_ptr<Event> event = events.front();
     events.pop();
     events.push(event);
+    return event;
+}
+
+void MatamStory::playTurn(Player& player) {
+    const shared_ptr<Event> event = nextEvent();
     printTurnDetails(turnIndex, player, *event);
 
     const shared_ptr<Encounter> encounter = event->getEncounter();
@@ -219,6 +223,10 @@ bool MatamStory::isGameOver() const {
         return player->getHealthPoints() == 0;
     });
     return hasWinner || allDead;
+}
+
+const vector<shared_ptr<Player>>& MatamStory::getPlayers() const {
+    return players;
 }
 
 vector<shared_ptr<Player>> MatamStory::getLeaderBoard() const {

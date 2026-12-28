@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RPG Battle Simulator</title>
+    <style>
+        body { margin: 0; min-height: 100vh; display: grid; place-content: center; background: #1b1628; }
+        canvas { width: min(100vw, calc(100vh * 16 / 9), 1440px); aspect-ratio: 16 / 9;
+                 image-rendering: pixelated; outline: none; touch-action: manipulation; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" width="960" height="540" tabindex="0"></canvas>
+    <script>
+        var Module = { canvas: document.getElementById("canvas") };
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>
