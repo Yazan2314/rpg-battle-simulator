@@ -2,33 +2,79 @@
 
 #include <algorithm>
 
-#include "../Events/Event.h"
+#include "../Battle.h"
 
 namespace {
 
-// Balrogs grow stronger after every fight, whether they fight alone or in a pack.
-void strengthenBalrogs(const std::shared_ptr<Encounter>& encounter) {
-    if (auto balrog = std::dynamic_pointer_cast<Balrog>(encounter)) {
-        balrog->increaseCombatPower();
-    } else if (auto pack = std::dynamic_pointer_cast<Pack>(encounter)) {
-        int balrogCount = 0;
-        for (const auto& monster : pack->getMonsters()) {
-            if (monster->getType() == "Balrog") {
-                ++balrogCount;
-            }
-        }
-        pack->increaseCombatPower(balrogCount);
-    }
-}
+const int POTION_PRICE = 5;
+const int TRAINING_PRICE = 10;
+const int DRINK_NOW_HEALING = 10;
+const int BATTLE_POTION_HEALING = 30;
 
 } // namespace
 
-Player::Player(const string& name, const std::shared_ptr<Job>& job, const std::shared_ptr<Character>& character)
-    : name(name), level(1), force(5), job(job), character(character) {
-    coins = job->getJob() == "Archer" ? 20 : 10;
-    maxHP = job->getJob() == "Warrior" ? 150 : 100;
-    currentHP = maxHP;
+/* --------------------------------- Characters --------------------------------- */
+
+int Responsible::buyPotions(Player& player) {
+    int amount = 0;
+    while (player.buyPotion()) {
+        amount++;
+    }
+    return amount;
 }
+
+bool Responsible::prefersPotion(const Player& player) {
+    return player.getPotions() < 3;
+}
+
+Move Responsible::chooseMove(const Battle& battle) {
+    if (battle.isBigAttackNext() && battle.getExpectedDamage() > 0) {
+        return Move::Defend;
+    }
+    if (battle.getExpectedDamage() * 3 > battle.getPlayer().getHealthPoints() * 2) {
+        return battle.canPlay(Move::Potion) ? Move::Potion : Move::Run;
+    }
+    return battle.canPlay(Move::Skill) ? Move::Skill : Move::Attack;
+}
+
+int RiskTaking::buyPotions(Player& player) {
+    return player.getHealthPoints() < 50 && player.buyPotion() ? 1 : 0;
+}
+
+bool RiskTaking::prefersPotion(const Player& player) {
+    return player.getPotions() < 1;
+}
+
+Move RiskTaking::chooseMove(const Battle& battle) {
+    if (battle.getExpectedDamage() >= battle.getPlayer().getHealthPoints()) {
+        return battle.canPlay(Move::Potion) ? Move::Potion : Move::Run;
+    }
+    if (battle.getNextAttack() >= battle.getPlayer().getHealthPoints() && battle.getExpectedDamage() > 0) {
+        return Move::Defend;
+    }
+    return battle.canPlay(Move::Skill) ? Move::Skill : Move::Attack;
+}
+
+/* ------------------------------------ Jobs ------------------------------------ */
+
+void Warrior::useSkill(Battle& battle, int roll) const {
+    battle.hitMonster(2 * battle.getPlayer().getCombatPower() + roll);
+}
+
+void Archer::useSkill(Battle& battle, int roll) const {
+    battle.hitMonster(2 * battle.getPlayer().getCombatPower() + roll);
+    battle.blockNextAttack();
+}
+
+void Magician::useSkill(Battle& battle, int roll) const {
+    battle.hitMonster(3 * battle.getPlayer().getCombatPower() + roll);
+}
+
+/* ----------------------------------- Player ----------------------------------- */
+
+Player::Player(const string& name, const std::shared_ptr<Job>& job, const std::shared_ptr<Character>& character)
+    : name(name), level(1), force(5), currentHP(job->getStartingHealth()), maxHP(currentHP),
+      coins(job->getStartingCoins()), potions(1), job(job), character(character) {}
 
 string Player::getDescription() const {
     return name + ", " + job->getJob() + " with " + character->getCharacter() + " character (level " +
@@ -59,15 +105,20 @@ int Player::getMaxHealthPoints() const {
     return maxHP;
 }
 
+int Player::getPotions() const {
+    return potions;
+}
+
 const std::shared_ptr<Job>& Player::getJob() const {
     return job;
 }
 
+const std::shared_ptr<Character>& Player::getCharacter() const {
+    return character;
+}
+
 int Player::getCombatPower() const {
-    if (job->getJob() == "Warrior") {
-        return force * 2 + level;
-    }
-    return force + level;
+    return job->getCombatPower(force, level);
 }
 
 void Player::updateForce() {
@@ -78,74 +129,47 @@ void Player::updateForce() {
     }
 }
 
+void Player::winFight(int loot) {
+    level++;
+    coins += loot;
+}
+
+void Player::loseHealth(int damage) {
+    currentHP = std::max(0, currentHP - damage);
+}
+
 bool Player::buyPotion() {
-    const int price = 5;
-    const int healing = 10;
-    if (currentHP >= maxHP || coins < price) {
+    if (currentHP >= maxHP || coins < POTION_PRICE) {
         return false;
     }
-    coins -= price;
-    currentHP = std::min(maxHP, currentHP + healing);
+    coins -= POTION_PRICE;
+    currentHP = std::min(maxHP, currentHP + DRINK_NOW_HEALING);
     return true;
 }
 
-bool Player::train() {
-    const int price = 10;
-    if (coins < price) {
+bool Player::packPotion() {
+    if (coins < POTION_PRICE) {
         return false;
     }
-    coins -= price;
+    coins -= POTION_PRICE;
+    potions++;
+    return true;
+}
+
+void Player::drinkPotion() {
+    potions--;
+    currentHP = std::min(maxHP, currentHP + BATTLE_POTION_HEALING);
+}
+
+bool Player::train() {
+    if (coins < TRAINING_PRICE) {
+        return false;
+    }
+    coins -= TRAINING_PRICE;
     force++;
     return true;
 }
 
 int Player::buyPotions() {
-    int amount = 0;
-    if (character->getCharacter() == "Responsible") {
-        while (buyPotion()) {
-            amount++;
-        }
-    } else if (currentHP < 50 && buyPotion()) {
-        amount++;
-    }
-    return amount;
-}
-
-bool Player::fight(const std::shared_ptr<Encounter>& monster, int roll) {
-    const bool won = getCombatPower() + roll > monster->getCombatPower();
-    if (won) {
-        level++;
-        coins += monster->getLoot();
-        if (job->getStrategy() == "CloseFighter") {
-            currentHP = std::max(0, currentHP - 10);
-        }
-    } else {
-        currentHP = std::max(0, currentHP - monster->getDamage());
-    }
-    strengthenBalrogs(monster);
-    return won;
-}
-
-int Player::countWinningRolls(const Encounter& monster) const {
-    const int lowestWinningRoll = monster.getCombatPower() - getCombatPower() + 1;
-    return std::clamp(7 - lowestWinningRoll, 0, 6);
-}
-
-bool Player::wantsToFight(const Encounter& monster) const {
-    return character->wantsToFight(countWinningRolls(monster));
-}
-
-string Player::playEncounter(const std::shared_ptr<Encounter>& encounter) {
-    const string type = encounter->getType();
-
-    if (type == "SolarEclipse") {
-        const int previousForce = force;
-        updateForce();
-        return std::to_string(force - previousForce);
-    }
-    if (type == "PotionsMerchant") {
-        return std::to_string(buyPotions());
-    }
-
-    return fight(encounter) ? "Won" : "Lost";
+    return character->buyPotions(*this);
 }

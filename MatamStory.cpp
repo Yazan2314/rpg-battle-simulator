@@ -77,29 +77,24 @@ int readPackSize(istream& stream) {
     return size;
 }
 
-/**
- * Reads a pack, after the word "Pack" itself was read
- *
- * @param monsters - gets all the monsters of the pack, including those of nested packs
- *
- * @return - the number of direct members, where a nested pack counts as one
-*/
-int readPack(istream& stream, vector<shared_ptr<Monster>>& monsters) {
+/** Reads the members of a pack, after the word "Pack" itself was read */
+shared_ptr<Pack> readPack(istream& stream) {
     const int size = readPackSize(stream);
+    vector<shared_ptr<Monster>> monsters;
     for (int i = 0; i < size; ++i) {
         string word;
         if (!(stream >> word)) {
             throw InvalidEventsFileException();
         }
         if (word == "Pack") {
-            readPack(stream, monsters);
+            monsters.push_back(readPack(stream));
         } else if (auto monster = createMonster(word)) {
             monsters.push_back(monster);
         } else {
             throw InvalidEventsFileException();
         }
     }
-    return size;
+    return make_shared<Pack>(monsters);
 }
 
 /* ------------------------------- Reading players ------------------------------ */
@@ -144,9 +139,7 @@ MatamStory::MatamStory(istream& eventsStream, istream& playersStream) : turnInde
         } else if (word == "PotionsMerchant") {
             encounter = make_shared<PotionsMerchant>();
         } else if (word == "Pack") {
-            vector<shared_ptr<Monster>> monsters;
-            const int size = readPack(eventsStream, monsters);
-            encounter = make_shared<Pack>(monsters, size);
+            encounter = readPack(eventsStream);
             hasMonster = true;
         } else if (auto monster = createMonster(word)) {
             encounter = monster;
@@ -184,17 +177,7 @@ void MatamStory::playTurn(Player& player) {
     const shared_ptr<Event> event = nextEvent();
     printTurnDetails(turnIndex, player, *event);
 
-    const shared_ptr<Encounter> encounter = event->getEncounter();
-    const string result = player.playEncounter(encounter);
-    if (result == "Won") {
-        printTurnOutcome(getEncounterWonMessage(player, encounter->getLoot()));
-    } else if (result == "Lost") {
-        printTurnOutcome(getEncounterLostMessage(player, encounter->getDamage()));
-    } else if (event->getType() == "SolarEclipse") {
-        printTurnOutcome(getSolarEclipseMessage(player, std::stoi(result)));
-    } else {
-        printTurnOutcome(getPotionsPurchaseMessage(player, std::stoi(result)));
-    }
+    printTurnOutcome(event->getEncounter()->play(player));
     turnIndex++;
 }
 
